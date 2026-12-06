@@ -25,3 +25,7 @@ Cal mantenir els identificadors de Telegram i tokens al servidor. Les publicacio
 Exporta la base D1 periòdicament i guarda les còpies en un espai restringit. La maqueta té CSV i JSON locals. L'arxiu editorial i el log tècnic real han de tenir polítiques de retenció i permisos diferenciats.
 
 Aquesta preparació encara no s'ha desplegat ni provat contra una base D1 real.
+
+## Fils de X
+
+La migració 0002 desa el format de publicació i les separacions manuals, i crea una taula per a cada tuit d'un fil. El portal de demo permet reprendre un fil parcial sense repetir els tuits simulats que ja consten com a enviats. El backend real encara no executa aquesta lògica: cal implementar el motor amb exclusió mútua, identificadors de resposta de X, validació oficial de longitud i conciliació de respostes incertes abans de reintentar. No es pot assumir que un timeout equivalgui a un tuit no publicat.
