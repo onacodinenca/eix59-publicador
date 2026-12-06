@@ -1,0 +1,51 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+let jwks, issuerCache;
+async function identity(request,env){
+  if(!env.ACCESS_ISSUER||!env.ACCESS_AUD)throw new Error('Access not configured');
+  const token=request.headers.get('Cf-Access-Jwt-Assertion');
+  if(!token) return null;
+  const issuer=env.ACCESS_ISSUER.replace(/\/$/,'');
+  if(!jwks||issuerCache!==issuer){jwks=createRemoteJWKSet(new URL(issuer+'/cdn-cgi/access/certs'));issuerCache=issuer;}
+  try {const {payload}=await jwtVerify(token,jwks,{issuer,audience:env.ACCESS_AUD,algorithms:['RS256']});return typeof payload.email==='string'?payload.email:null;}catch{return null;}
+}
+const json=(obj,status=200)=>Response.json(obj,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+function dateOK(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;}
+export default {
+ async fetch(request,env){
+  try {
+   const actor=await identity(request,env);if(!actor)return json({error:'No autoritzat'},401);
+   const url=new URL(request.url),path=url.pathname;
+   if(request.method==='GET'&&path==='/api/history'){
+    const date=url.searchParams.get('date');if(date&&!dateOK(date))return json({error:'Data incorrecta'},400);
+    const where=date?' WHERE edition_date = ?':'';
+    const query=(table,sort,limit)=>{const stmt=env.DB.prepare('SELECT * FROM '+table+where+' ORDER BY '+sort+' DESC LIMIT '+limit);return date?stmt.bind(date):stmt;};
+    const [drafts,publications,events]=await env.DB.batch([query('drafts','edition_date',500),query('publications','attempted_at',500),query('event_log','created_at',2000)]);
+    return json({drafts:drafts.results,publications:publications.results,events:events.results,limits:{drafts:500,publications:500,events:2000}});
+   }
+   const match=path.match(/^\/api\/drafts\/(\d{4}-\d{2}-\d{2})$/);
+   if(match&&dateOK(match[1])&&request.method==='GET'){
+    const row=await env.DB.prepare('SELECT * FROM drafts WHERE edition_date=?').bind(match[1]).first();return json({draft:row});
+   }
+   if(match&&dateOK(match[1])&&request.method==='PUT'){
+    // Same-origin only; deploy UI and API on the same Access-protected origin.
+    if(request.headers.get('Origin')!==url.origin||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Origen no permès'},403);
+    const raw=await request.text();if(raw.length>16000)return json({error:'Massa dades'},413);
+    let b;try{b=JSON.parse(raw)}catch{return json({error:'JSON incorrecte'},400)}
+    if(!b||!Array.isArray(b.heads)||b.heads.length<1||b.heads.length>5||!b.heads.every(x=>typeof x==='string'&&x.trim().length>0&&x.length<=1000)||typeof b.editor!=='string'||!b.editor.trim()||b.editor.length>100||!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)||!['draft','scheduled'].includes(b.status)||!Number.isInteger(b.revision)||b.revision<0)return json({error:'Dades incorrectes'},400);
+    // Scheduling remains disabled until the real publisher and X text validation are deployed.
+    if(b.status==='scheduled')return json({error:'Publicació real encara no habilitada'},409);
+    const at=new Date().toISOString(),date=match[1],eventId=crypto.randomUUID();
+    const update=env.DB.prepare(`INSERT INTO drafts(edition_date,editor_name,scheduled_time,headlines_json,status,revision,updated_at,updated_by)
+      SELECT ?,?,?,?,'draft',1,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM drafts WHERE edition_date=?)
+      ON CONFLICT(edition_date) DO UPDATE SET editor_name=excluded.editor_name,scheduled_time=excluded.scheduled_time,headlines_json=excluded.headlines_json,status='draft',revision=drafts.revision+1,updated_at=excluded.updated_at,updated_by=excluded.updated_by
+      WHERE drafts.revision=? AND drafts.status IN ('draft','scheduled','failed')`).bind(date,b.editor,b.time,JSON.stringify(b.heads),at,actor,b.revision,date,b.revision);
+    const log=env.DB.prepare(`INSERT INTO event_log(id,edition_date,actor,source,level,action,message,created_at)
+      SELECT ?,?,?,'Portal','info','saved','Esborrany desat',? WHERE changes()=1`).bind(eventId,date,actor,at);
+    const result=await env.DB.batch([update,log]);if(result[0].meta.changes!==1)return json({error:'Conflicte de revisió o edició bloquejada. Torna a carregar.'},409);
+    return json({saved:true,revision:b.revision+1});
+   }
+   return json({error:'Ruta no disponible'},404);
+  }catch{return json({error:'Error intern o configuració incompleta'},500);}
+ }
+};
