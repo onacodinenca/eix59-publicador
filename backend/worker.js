@@ -21,7 +21,7 @@ export default {
     const where=date?' WHERE edition_date = ?':'';
     const query=(table,sort,limit)=>{const stmt=env.DB.prepare('SELECT * FROM '+table+where+' ORDER BY '+sort+' DESC LIMIT '+limit);return date?stmt.bind(date):stmt;};
     const [drafts,publications,events]=await env.DB.batch([query('drafts','edition_date',500),query('publications','attempted_at',500),query('event_log','created_at',2000)]);
-    return json({drafts:drafts.results,publications:publications.results,events:events.results,limits:{drafts:500,publications:500,events:2000}});
+    const postsStmt=env.DB.prepare('SELECT pp.* FROM publication_posts pp JOIN (SELECT id FROM publications'+where+' ORDER BY attempted_at DESC LIMIT 500) p ON pp.publication_id=p.id ORDER BY pp.publication_id,pp.position');const posts=await (date?postsStmt.bind(date):postsStmt).all();return json({drafts:drafts.results,publications:publications.results.map(p=>({...p,posts:posts.results.filter(x=>x.publication_id===p.id)})),events:events.results,limits:{drafts:500,publications:500,events:2000}});
    }
    const match=path.match(/^\/api\/drafts\/(\d{4}-\d{2}-\d{2})$/);
    if(match&&dateOK(match[1])&&request.method==='GET'){
@@ -33,13 +33,14 @@ export default {
     const raw=await request.text();if(raw.length>16000)return json({error:'Massa dades'},413);
     let b;try{b=JSON.parse(raw)}catch{return json({error:'JSON incorrecte'},400)}
     if(!b||!Array.isArray(b.heads)||b.heads.length<1||b.heads.length>5||!b.heads.every(x=>typeof x==='string'&&x.trim().length>0&&x.length<=1000)||typeof b.editor!=='string'||!b.editor.trim()||b.editor.length>100||!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)||!['draft','scheduled'].includes(b.status)||!Number.isInteger(b.revision)||b.revision<0)return json({error:'Dades incorrectes'},400);
+    const format=b.format??'single', breaks=b.breaks??b.heads.map(()=>false);if(!['single','auto','manual'].includes(format)||!Array.isArray(breaks)||breaks.length!==b.heads.length||breaks.some(x=>typeof x!=='boolean')||breaks[0])return json({error:'Format del fil incorrecte'},400);
     // Scheduling remains disabled until the real publisher and X text validation are deployed.
     if(b.status==='scheduled')return json({error:'Publicació real encara no habilitada'},409);
     const at=new Date().toISOString(),date=match[1],eventId=crypto.randomUUID();
-    const update=env.DB.prepare(`INSERT INTO drafts(edition_date,editor_name,scheduled_time,headlines_json,status,revision,updated_at,updated_by)
-      SELECT ?,?,?,?,'draft',1,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM drafts WHERE edition_date=?)
-      ON CONFLICT(edition_date) DO UPDATE SET editor_name=excluded.editor_name,scheduled_time=excluded.scheduled_time,headlines_json=excluded.headlines_json,status='draft',revision=drafts.revision+1,updated_at=excluded.updated_at,updated_by=excluded.updated_by
-      WHERE drafts.revision=? AND drafts.status IN ('draft','scheduled','failed')`).bind(date,b.editor,b.time,JSON.stringify(b.heads),at,actor,b.revision,date,b.revision);
+    const update=env.DB.prepare(`INSERT INTO drafts(edition_date,editor_name,scheduled_time,headlines_json,publication_format,thread_breaks_json,status,revision,updated_at,updated_by)
+      SELECT ?,?,?,?,?,?,'draft',1,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM drafts WHERE edition_date=?)
+      ON CONFLICT(edition_date) DO UPDATE SET editor_name=excluded.editor_name,scheduled_time=excluded.scheduled_time,headlines_json=excluded.headlines_json,publication_format=excluded.publication_format,thread_breaks_json=excluded.thread_breaks_json,status='draft',revision=drafts.revision+1,updated_at=excluded.updated_at,updated_by=excluded.updated_by
+      WHERE drafts.revision=? AND drafts.status IN ('draft','scheduled','failed')`).bind(date,b.editor,b.time,JSON.stringify(b.heads),format,JSON.stringify(breaks),at,actor,b.revision,date,b.revision);
     const log=env.DB.prepare(`INSERT INTO event_log(id,edition_date,actor,source,level,action,message,created_at)
       SELECT ?,?,?,'Portal','info','saved','Esborrany desat',? WHERE changes()=1`).bind(eventId,date,actor,at);
     const result=await env.DB.batch([update,log]);if(result[0].meta.changes!==1)return json({error:'Conflicte de revisió o edició bloquejada. Torna a carregar.'},409);
