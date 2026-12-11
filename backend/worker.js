@@ -1,3 +1,4 @@
+import { checkX } from './x-oauth.js';
 // Cloudflare Access authenticates the direct Worker invocation.
 // Fail closed: never trust a caller-provided identity header.
 async function identity(ctx){
@@ -14,6 +15,14 @@ export default {
   try {
    const actor=await identity(ctx);if(!actor)return json({error:'No autoritzat'},401);
    const url=new URL(request.url),path=url.pathname;
+   if(path==='/x-check'&&request.method==='GET'){
+    return new Response(`<!doctype html><html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eix59 · Connexió X</title><style>body{font:18px system-ui;max-width:38rem;margin:10vh auto;padding:24px}button{font:inherit;padding:12px 20px;cursor:pointer}p{line-height:1.5}</style><h1>Connexió amb X</h1><p>Comprova si el compte autoritzat és @Eix59. Pot renovar el token i fer una consulta de lectura a X. No publica cap tuit.</p><form method="post" action="/x-check"><button type="submit">Comprovar connexió</button></form></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
+   }
+   if(path==='/x-check'&&request.method==='POST'){
+    if(request.headers.get('Origin')!==url.origin)return json({error:'Origen no permès'},403);
+    const result=await checkX(env);
+    return json(result.body,result.status);
+   }
    if(request.method==='GET'&&path==='/api/history'){
     const date=url.searchParams.get('date');if(date&&!dateOK(date))return json({error:'Data incorrecta'},400);
     const where=date?' WHERE edition_date = ?':'';
