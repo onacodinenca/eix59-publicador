@@ -19,12 +19,18 @@ export function chooseEpisode(date,links){
  if(found.size!==1)return {found:false,date,reason:found.size?'ambiguous':'not_found',matches:found.size,source:SOURCE};
  return {found:true,date,...found.values().next().value,source:SOURCE};
 }
+export class EnaCastError extends Error {
+ constructor(code){super(code);this.code=code;}
+}
 export async function detectEpisode(date,{fetcher=globalThis.fetch,Rewriter=globalThis.HTMLRewriter}={}){
- // Validate even before any external request.
  chooseEpisode(date,[]);
- const response=await fetcher(SOURCE,{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Accept':'text/html','Cache-Control':'no-cache'},cf:{cacheTtl:0,cacheEverything:false}});
- if(!response.ok)throw Error('EnaCast HTTP '+response.status);
- if(!response.headers.get('content-type')?.toLowerCase().includes('text/html'))throw Error('EnaCast no ha retornat HTML');
+ let response;
+ try {
+  response=await fetcher(SOURCE,{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Accept':'text/html','Cache-Control':'no-cache'}});
+ }catch(e){throw new EnaCastError(e?.name==='TimeoutError'||e?.name==='AbortError'?'EnaCast: temps de connexió excedit':'EnaCast: error de connexió des de Cloudflare');}
+ if(!response.ok)throw new EnaCastError('EnaCast HTTP '+response.status);
+ if(!response.headers.get('content-type')?.toLowerCase().includes('text/html'))throw new EnaCastError('EnaCast: resposta no HTML');
+ if(typeof Rewriter!=='function')throw new EnaCastError('EnaCast: lector HTML no disponible');
  const links=[];
  let active=null;
  const handler={
@@ -35,11 +41,13 @@ export async function detectEpisode(date,{fetcher=globalThis.fetch,Rewriter=glob
   },
   text(t){if(active&&active.title.length<2048)active.title+=t.text}
  };
- const rewritten=new Rewriter().on('a[href]',handler).transform(response);
- // HTMLRewriter executes while the transformed response body is consumed.
- const reader=rewritten.body.getReader();
- let size=0;
- try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>5*1024*1024)throw Error('Resposta EnaCast massa gran')}}
- finally{try{await reader.cancel()}catch{}}
- return chooseEpisode(date,links);
+ let reader;
+ try{
+  const rewritten=new Rewriter().on('a[href]',handler).transform(response);
+  reader=rewritten.body.getReader();
+  let size=0;
+  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>5*1024*1024)throw new EnaCastError('EnaCast: resposta massa gran');}
+ }catch(e){if(e instanceof EnaCastError)throw e;throw new EnaCastError('EnaCast: error de lectura HTML');}
+ finally{if(reader){try{await reader.cancel()}catch{}}}
+ return {...chooseEpisode(date,links),links_scanned:links.length};
 }
