@@ -9,14 +9,32 @@ async function api(env,method,body,fetcher){
  if(!r.ok||!b.ok)throw Error('Telegram HTTP '+r.status);
  return b.result;
 }
-export function findPrivateChat(updates,username,code,created,expires){
+export function inspectPrivateChat(updates,username,code,created,expires){
  const ids=new Set();
+ let codeSeen=false,privateSeen=false,nameSeen=false,timeSeen=false,plainStart=false;
  for(const u of updates){
   const m=u.message;
-  if(m?.chat?.type!=='private'||m.from?.is_bot!==false||m.from?.username?.toLowerCase()!==username||m.text!=='/start '+code||m.date<created||m.date>expires)continue;
+  if(!m)continue;
+  const privateUser=m.chat?.type==='private'&&m.from?.is_bot===false;
+  const sameName=m.from?.username?.toLowerCase()===username;
+  const within=Number.isFinite(m.date)&&m.date>=created&&m.date<=expires;
+  if(privateUser&&sameName&&within&&typeof m.text==='string'&&/^\/start(?:@[a-zA-Z0-9_]+)?\s*$/.test(m.text))plainStart=true;
+  const match=typeof m.text==='string'&&/^\/start(?:@[a-zA-Z0-9_]+)?\s+(link_[a-f0-9]{32})\s*$/.exec(m.text);
+  if(!match||match[1]!==code)continue;
+  codeSeen=true;
+  if(!privateUser)continue;
+  privateSeen=true;
+  if(!sameName)continue;
+  nameSeen=true;
+  if(!within)continue;
+  timeSeen=true;
   if(Number.isSafeInteger(m.chat.id)&&m.chat.id>0&&m.chat.id===m.from.id)ids.add(String(m.chat.id));
  }
- return ids.size===1?[...ids][0]:null;
+ const reason=ids.size>1?'ambiguous':ids.size===1?'matched':updates.length>=100?'queue_full':!codeSeen?(plainStart?'missing_code':'code_not_received'):!privateSeen?'not_private':!nameSeen?'username_mismatch':!timeSeen?'outside_window':'invalid_chat';
+ return {chat:ids.size===1?[...ids][0]:null,reason};
+}
+export function findPrivateChat(updates,username,code,created,expires){
+ return inspectPrivateChat(updates,username,code,created,expires).chat;
 }
 export async function beginLink(env,actor,username,fetcher=globalThis.fetch){
  if(!usernameOK(username))throw Error('Usuari incorrecte');
@@ -38,8 +56,8 @@ export async function finishLink(env,actor,username,code,fetcher=globalThis.fetc
  // Do not acknowledge/discard other updates. This is a manual pilot, not a polling daemon.
  const updates=await api(env,'getUpdates',{limit:100,timeout:0,allowed_updates:['message']},fetcher);
  if(!Array.isArray(updates))throw Error('Resposta Telegram incorrecta');
- const chat=findPrivateChat(updates,username,code,req.created_at,req.expires_at);
- if(!chat)return {linked:false,pending:true,queue_full:updates.length===100};
+ const {chat,reason}=inspectPrivateChat(updates,username,code,req.created_at,req.expires_at);
+ if(!chat)return {linked:false,pending:true,reason};
  const result=await db.batch([
   db.prepare("UPDATE editors SET telegram_chat_id=? WHERE id=? AND active=1 AND telegram_chat_id IS NULL AND NOT EXISTS(SELECT 1 FROM editors WHERE telegram_chat_id=? AND id<>?) AND EXISTS(SELECT 1 FROM telegram_link_requests WHERE editor_id=? AND actor=? AND code_hash=? AND expires_at>=?)").bind(chat,id,chat,id,id,actor,codeHash,Math.floor(Date.now()/1000)),
   db.prepare("DELETE FROM telegram_link_requests WHERE editor_id=? AND actor=? AND code_hash=? AND EXISTS(SELECT 1 FROM editors WHERE id=? AND telegram_chat_id=?)").bind(id,actor,codeHash,id,chat)
