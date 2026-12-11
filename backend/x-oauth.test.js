@@ -24,7 +24,7 @@ const token=(n=1)=>Response.json({access_token:'access-'+n,refresh_token:'refres
 test('rotate once, persist encrypted, reuse access, rotate using latest refresh',async()=>{
  const {env,row}=fixture(),original=globalThis.fetch;let count=0;
  globalThis.fetch=async(url,opts)=>{
-  assert.equal(url,'https://api.x.com/2/oauth2/token');count++;
+  assert.equal(url,'https://api.x.com/2/oauth2/token');assert.equal(opts.redirect,'manual');count++;
   assert.equal(opts.body.get('refresh_token'),count===1?'test-initial':'refresh-1');
   return token(count);
  };
@@ -66,4 +66,10 @@ test('wrong account is rejected',async()=>{
  const {env}=fixture(),original=globalThis.fetch;
  globalThis.fetch=async(url)=>url.endsWith('/oauth2/token')?token():Response.json({data:{id:'456',username:'other'}});
  try{const result=await checkX(env);assert.equal(result.body.ok,false);assert.equal(result.body.error,'x_wrong_account');assert.equal(result.status,409)}finally{globalThis.fetch=original}
+});
+
+test('redirect response is rejected without following or unlocking',async()=>{
+ const {env,row}=fixture(),original=globalThis.fetch;let count=0;
+ globalThis.fetch=async(url,opts)=>{count++;assert.equal(opts.redirect,'manual');return new Response(null,{status:307,headers:{Location:'https://example.invalid/'}})};
+ try{await assert.rejects(getXToken(env),/x_refresh_http_307/);assert.equal(count,1);assert.ok(row.refresh_lock)}finally{globalThis.fetch=original}
 });
