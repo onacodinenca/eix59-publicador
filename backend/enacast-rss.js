@@ -1,6 +1,6 @@
 import {SaxesParser} from 'saxes';
-import {SOURCE,chooseEpisode,EnaCastError} from './enacast.js';
-export const RSS=SOURCE+'rss/';
+import {chooseEpisode,EnaCastError} from './enacast.js';
+export const RSS='https://rssraw.enacastapis.com/podcast_rss/onacodinenca/eix59.rss';
 export function parseRSS(xml){
  const parser=new SaxesParser({xmlns:false});
  const stack=[],items=[];
