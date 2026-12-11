@@ -46,7 +46,7 @@ export async function getXToken(env,{force=false}={}){
  let response;
  try{
   response=await fetch('https://api.x.com/2/oauth2/token',{
-   method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+   method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
    headers:{Authorization:'Basic '+btoa(formPart(env.X_CLIENT_ID)+':'+formPart(env.X_CLIENT_SECRET)),'Content-Type':'application/x-www-form-urlencoded'},
    body:new URLSearchParams({grant_type:'refresh_token',refresh_token:refresh})
   });
@@ -65,7 +65,7 @@ export async function getXToken(env,{force=false}={}){
 export async function checkX(env){
  try{
   const access=await getXToken(env);
-  const response=await fetch('https://api.x.com/2/users/me',{headers:{Authorization:'Bearer '+access},redirect:'error',signal:AbortSignal.timeout(15000)});
+  const response=await fetch('https://api.x.com/2/users/me',{headers:{Authorization:'Bearer '+access},redirect:'manual',signal:AbortSignal.timeout(15000)});
   if(!response.ok)return {status:502,body:{ok:false,error:'x_identity_http_'+response.status,published:false}};
   const {data}=await response.json();
   if(typeof data?.username!=='string'||!data.id)return {status:502,body:{ok:false,error:'x_identity_invalid_response',published:false}};
