@@ -18,3 +18,5 @@ test('403 surfaced; no redirect or retry',async()=>{
 test('reject malformed XML, HTML, and custom DTDs',()=>{
  for(const bad of ['<html><body>Forbidden</body></html>','<rss><channel>','<!DOCTYPE rss [<!ENTITY x "test">]><rss><channel/></rss>'])assert.throws(()=>parseRSS(bad));
 });
+
+test('use direct broadcaster RSS endpoint',()=>{assert.equal(RSS,'https://rssraw.enacastapis.com/podcast_rss/onacodinenca/eix59.rss')});
