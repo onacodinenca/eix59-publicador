@@ -11,3 +11,8 @@ database_id = "REPLACE_WITH_D1_DATABASE_ID"
 [vars]
 ACCESS_ISSUER = "https://REPLACE.cloudflareaccess.com"
 ACCESS_AUD = "REPLACE_WITH_ACCESS_APPLICATION_AUD"
+
+# Optional private media storage. Create the bucket before enabling this binding.
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "eix59-media"
