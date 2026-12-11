@@ -6,12 +6,14 @@ import {prepareXSender} from './x-send.js';
 const at=()=>new Date().toISOString();
 const changes=r=>r.meta.changes;
 const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
-export async function publishEdition(env,date,{detect=detectRSS,plan=publicationPlan,prepareSender=prepareXSender}={}){
+export async function publishEdition(env,date,{detect=detectRSS,plan=publicationPlan,prepareSender=prepareXSender,dueTime=null,requireShift=false}={}){
  if(env.X_SEND_ENABLED!=='true')return {outcome:'disabled'};
  if(!validDate(date))return {outcome:'invalid_date'};
  const db=env.DB.withSession('first-primary');
  const draft=await db.prepare("SELECT * FROM drafts WHERE edition_date=? AND status='scheduled'").bind(date).first();
  if(!draft)return {outcome:'not_scheduled'};
+ if(dueTime!==null&&(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(dueTime)||dueTime<draft.scheduled_time||dueTime>='20:00'))return {outcome:'not_due'};
+ if(requireShift&&!await db.prepare('SELECT s.edition_date FROM shifts s JOIN editors e ON e.id=s.editor_id WHERE s.edition_date=? AND e.active=1').bind(date).first())return {outcome:'no_shift'};
  if(await db.prepare('SELECT id FROM publications WHERE edition_date=? LIMIT 1').bind(date).first())return {outcome:'already_claimed'};
  const episode=await detect(date);
  if(!episode.found||episode.date!==date)return {outcome:'episode_pending'};
@@ -20,7 +22,7 @@ export async function publishEdition(env,date,{detect=detectRSS,plan=publication
  // Verify account and credentials before reserving an edition.
  const send=await prepareSender(env);
  const id=crypto.randomUUID(),now=at();
- const claim=db.prepare("INSERT INTO publications(id,edition_date,editor_name,headlines_json,final_text,episode_url,status,attempted_at,publication_format,thread_state) SELECT ?,edition_date,editor_name,headlines_json,?,?,'uncertain',?,publication_format,'processing' FROM drafts WHERE edition_date=? AND revision=? AND status='scheduled' AND NOT EXISTS(SELECT 1 FROM publications WHERE edition_date=?)").bind(id,p.posts.map(x=>x.text).join('\n\n'),episode.url,now,date,draft.revision,date);
+ const claim=db.prepare("INSERT INTO publications(id,edition_date,editor_name,headlines_json,final_text,episode_url,status,attempted_at,publication_format,thread_state) SELECT ?,edition_date,editor_name,headlines_json,?,?,'uncertain',?,publication_format,'processing' FROM drafts WHERE edition_date=? AND revision=? AND status='scheduled' AND NOT EXISTS(SELECT 1 FROM publications WHERE edition_date=?) AND (?=0 OR EXISTS(SELECT 1 FROM shifts s JOIN editors e ON e.id=s.editor_id WHERE s.edition_date=drafts.edition_date AND e.active=1))").bind(id,p.posts.map(x=>x.text).join('\n\n'),episode.url,now,date,draft.revision,date,requireShift?1:0);
  const update=db.prepare("UPDATE drafts SET status='processing',revision=revision+1,updated_at=?,updated_by='Publicador' WHERE edition_date=? AND EXISTS(SELECT 1 FROM publications WHERE id=?)").bind(now,date,id);
  const inserts=p.posts.map(post=>db.prepare("INSERT INTO publication_posts(publication_id,position,final_text,has_episode_link,status) SELECT id,?,?,?,'pending' FROM publications WHERE id=?").bind(post.position,post.text,post.has_episode_link?1:0,id));
  const log=(action,message,level='info',position=null)=>db.prepare("INSERT INTO event_log(id,edition_date,actor,source,level,action,message,created_at,publication_id,post_position) VALUES(?,?,'Publicador','X',?,?,?,?,?,?)").bind(crypto.randomUUID(),date,level,action,message,at(),id,position);
