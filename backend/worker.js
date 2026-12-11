@@ -15,11 +15,14 @@ export default {
   try {
    const actor=await identity(ctx);if(!actor)return json({error:'No autoritzat'},401);
    const url=new URL(request.url),path=url.pathname;
-   if(path==='/x-check'&&request.method==='GET'){
-    return new Response(`<!doctype html><html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eix59 · Connexió X</title><style>body{font:18px system-ui;max-width:38rem;margin:10vh auto;padding:24px}button{font:inherit;padding:12px 20px;cursor:pointer}p{line-height:1.5}</style><h1>Connexió amb X</h1><p>Comprova si el compte autoritzat és @Eix59. Pot renovar el token i fer una consulta de lectura a X. No publica cap tuit.</p><form method="post" action="/x-check"><button type="submit">Comprovar connexió</button></form></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
+   if((path==='/x-check'||path==='/x-connect')&&request.method==='GET'){
+    const nonce=crypto.randomUUID().replaceAll('-','');
+    return new Response(`<!doctype html><html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eix59 · Connexió X</title><style>body{font:18px system-ui;max-width:38rem;margin:10vh auto;padding:24px}button{font:inherit;padding:12px 20px;cursor:pointer}p{line-height:1.5}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>Connexió amb X</h1><p>Comprova si el compte autoritzat és @Eix59. Pot renovar el token i consultar X. No publica cap tuit.</p><button id="check" type="button">Comprovar connexió</button><pre id="result" aria-live="polite"></pre><script nonce="${nonce}">const b=document.getElementById('check'),out=document.getElementById('result');b.onclick=async()=>{b.disabled=true;out.textContent='Comprovant...';try{const r=await fetch('/api/x/check',{method:'POST',credentials:'same-origin',headers:{'X-Eix59-Check':'1'},redirect:'error'});out.textContent=JSON.stringify(await r.json(),null,2)}catch{out.textContent='Error de connexió. Torna a obrir la pàgina i comprova la sessió.'}finally{b.disabled=false}};</script></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
    }
-   if(path==='/x-check'&&request.method==='POST'){
-    if(request.headers.get('Origin')!==url.origin)return json({error:'Origen no permès'},403);
+   if(path==='/api/x/check'&&request.method==='POST'){
+    // Custom header requires a CORS preflight from any other origin.
+    // No CORS permissions are issued by this Worker; ordinary forms cannot set it.
+    if(request.headers.get('X-Eix59-Check')!=='1'||['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site')))return json({error:'Petició no permesa'},403);
     const result=await checkX(env);
     return json(result.body,result.status);
    }
