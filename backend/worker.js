@@ -1,3 +1,4 @@
+import { publicationPlan } from './publication-plan.js';
 import { portalHTML, editorJS, threadJS } from './editor-portal.js';
 import { checkX } from './x-oauth.js';
 // Cloudflare Access authenticates the direct Worker invocation.
@@ -32,6 +33,19 @@ export default {
     if(request.headers.get('X-Eix59-Check')!=='1'||['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site')))return json({error:'Petició no permesa'},403);
     const result=await checkX(env);
     return json(result.body,result.status);
+   }
+   if(request.method==='GET'&&path==='/publication-check'){
+    const nonce=crypto.randomUUID().replaceAll('-','');
+    return new Response(`<!doctype html><html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eix59 · Validació de publicació</title><style>body{font:16px/1.5 system-ui;max-width:760px;margin:32px auto;padding:20px;background:#f4f5ef;color:#20251a}section{background:white;border:1px solid #e1e4dc;border-radius:14px;padding:22px}label{display:block;font-weight:650;margin-top:12px}input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid #bcc4ae;border-radius:8px}button{font:inherit;padding:10px 18px;background:#697637;color:white;border:0;border-radius:8px;margin-top:16px;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #e1e4dc;padding:14px;border-radius:8px}a{color:#697637}</style><a href="/">← Redacció</a><h1>Validació de publicació</h1><section><p>Carrega els titulars desats i introdueix l'enllaç definitiu de l'edició. Aquesta prova no publica res ni contacta amb X. L'enllaç es valida sintàcticament, no es comprova si correspon a l'edició.</p><label for="date">Data de l'esborrany</label><input id="date" type="date"><label for="url">Enllaç HTTPS de l'episodi</label><input id="url" type="url" placeholder="https://…" maxlength="2048"><button id="check">Valida els tuits</button><p id="status" role="status"></p><div id="posts"></div></section><script nonce="${nonce}">const $=s=>document.getElementById(s);const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const part=k=>p.find(x=>x.type===k).value;$('date').value=part('year')+'-'+part('month')+'-'+part('day');$('check').onclick=async()=>{const b=$('check'),out=$('posts');b.disabled=true;out.replaceChildren();$('status').textContent='Validant…';try{const r=await fetch('/api/publication/plan',{method:'POST',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json','X-Eix59-Editor':'1'},body:JSON.stringify({date:$('date').value,episode_url:$('url').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);$('status').textContent=(d.valid?'Text vàlid':'Cal corregir algun tuit')+' · revisió '+d.revision+' · '+d.posts.length+' tuit(s) · no publicat';for(const p of d.posts){const h=document.createElement('h3'),pre=document.createElement('pre');h.textContent='Tuit '+p.position+' · '+p.weighted_length+'/280 · '+(p.valid?'Vàlid':'No vàlid');pre.textContent=p.text;out.append(h,pre)}}catch(e){$('status').textContent='Error: '+e.message}finally{b.disabled=false}};</script></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
+   }
+   if(request.method==='POST'&&path==='/api/publication/plan'){
+    if(request.headers.get('X-Eix59-Editor')!=='1'||['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site'))||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Petició no permesa'},403);
+    const raw=await request.text();if(raw.length>4096)return json({error:'Massa dades'},413);
+    let b;try{b=JSON.parse(raw)}catch{return json({error:'JSON incorrecte'},400)}
+    if(!b||typeof b.date!=='string'||!dateOK(b.date))return json({error:'Data incorrecta'},400);
+    const draft=await env.DB.prepare('SELECT * FROM drafts WHERE edition_date=?').bind(b.date).first();
+    if(!draft)return json({error:'No hi ha cap esborrany desat per a aquesta data'},404);
+    try{return json(publicationPlan(draft,b.episode_url))}catch(e){return json({error:e.message},400)}
    }
    if(request.method==='GET'&&path==='/api/history'){
     const date=url.searchParams.get('date');if(date&&!dateOK(date))return json({error:'Data incorrecta'},400);
