@@ -1,20 +1,18 @@
-import { createRemoteJWKSet, jwtVerify } from 'jose';
-
-let jwks, issuerCache;
-async function identity(request,env){
-  if(!env.ACCESS_ISSUER||!env.ACCESS_AUD)throw new Error('Access not configured');
-  const token=request.headers.get('Cf-Access-Jwt-Assertion');
-  if(!token) return null;
-  const issuer=env.ACCESS_ISSUER.replace(/\/$/,'');
-  if(!jwks||issuerCache!==issuer){jwks=createRemoteJWKSet(new URL(issuer+'/cdn-cgi/access/certs'));issuerCache=issuer;}
-  try {const {payload}=await jwtVerify(token,jwks,{issuer,audience:env.ACCESS_AUD,algorithms:['RS256']});return typeof payload.email==='string'?payload.email:null;}catch{return null;}
+// Cloudflare Access authenticates the direct Worker invocation.
+// Fail closed: never trust a caller-provided identity header.
+async function identity(ctx){
+  if(!ctx?.access)return null;
+  try {
+    const user=await ctx.access.getIdentity();
+    return typeof user?.email==='string' && user.email.trim() ? user.email : null;
+  }catch{return null;}
 }
 const json=(obj,status=200)=>Response.json(obj,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 function dateOK(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;}
 export default {
- async fetch(request,env){
+ async fetch(request,env,ctx){
   try {
-   const actor=await identity(request,env);if(!actor)return json({error:'No autoritzat'},401);
+   const actor=await identity(ctx);if(!actor)return json({error:'No autoritzat'},401);
    const url=new URL(request.url),path=url.pathname;
    if(request.method==='GET'&&path==='/api/history'){
     const date=url.searchParams.get('date');if(date&&!dateOK(date))return json({error:'Data incorrecta'},400);
