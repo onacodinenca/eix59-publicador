@@ -1,4 +1,4 @@
-import { detectEpisode } from './enacast.js';
+import { detectEpisode, EnaCastError } from './enacast.js';
 import { telegramTest } from './telegram.js';
 import { publicationPlan } from './publication-plan.js';
 import { portalHTML, editorJS, threadJS } from './editor-portal.js';
@@ -46,7 +46,7 @@ export default {
    }
    if(request.method==='GET'&&path==='/api/enacast/episode'){
     const date=url.searchParams.get('date');if(!date||!dateOK(date))return json({error:'Data incorrecta'},400);
-    try{return json(await detectEpisode(date))}catch{return json({error:'No s’ha pogut consultar EnaCast'},502)}
+    try{return json(await detectEpisode(date))}catch(e){return json({error:e instanceof EnaCastError?e.code:'EnaCast: error intern del detector'},502)}
    }
    if(request.method==='GET'&&path==='/publication-check'){
     const nonce=crypto.randomUUID().replaceAll('-','');
