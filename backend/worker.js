@@ -1,3 +1,4 @@
+import { telegramTest } from './telegram.js';
 import { publicationPlan } from './publication-plan.js';
 import { portalHTML, editorJS, threadJS } from './editor-portal.js';
 import { checkX } from './x-oauth.js';
@@ -17,6 +18,14 @@ export default {
   try {
    const actor=await identity(ctx);if(!actor)return json({error:'No autoritzat'},401);
    const url=new URL(request.url),path=url.pathname;
+   if(request.method==='GET'&&path==='/telegram-check'){
+    const nonce=crypto.randomUUID().replaceAll('-','');
+    return new Response(`<!doctype html><html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eix59 · Telegram</title><style>body{font:18px/1.5 system-ui;max-width:38rem;margin:10vh auto;padding:24px}button{font:inherit;padding:12px 20px;cursor:pointer}pre{white-space:pre-wrap}</style><a href="/">← Redacció</a><h1>Prova de Telegram</h1><p>Envia un únic missatge de prova al grup configurat. No activa recordatoris.</p><button id="send">Envia missatge de prova</button><pre id="result" aria-live="polite"></pre><script nonce="${nonce}">const b=document.getElementById('send'),o=document.getElementById('result');b.onclick=async()=>{b.disabled=true;o.textContent='Enviant…';try{const r=await fetch('/api/telegram/test',{method:'POST',credentials:'same-origin',headers:{'X-Eix59-Telegram':'1'},redirect:'error'});o.textContent=JSON.stringify(await r.json(),null,2)}catch{o.textContent='Resultat desconegut. Comprova Telegram abans de repetir.'}};</script></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
+   }
+   if(request.method==='POST'&&path==='/api/telegram/test'){
+    if(request.headers.get('X-Eix59-Telegram')!=='1'||['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site')))return json({error:'Petició no permesa'},403);
+    const result=await telegramTest(env);return json(result,result.ok?200:502);
+   }
    if(request.method==='GET'&&(path==='/'||path==='/portal')){
     return new Response(portalHTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
    }
