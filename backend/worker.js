@@ -1,3 +1,4 @@
+import { inspectTick, scheduledTick } from './scheduler.js';
 import { getInstagramDecision, saveInstagramDecision } from './instagram-editions.js';
 import { instagramHTML, instagramJS } from './instagram-portal.js';
 import { publicIdentifier } from './editor-identifier.js';
@@ -26,6 +27,11 @@ export default {
   try {
    const actor=await identity(ctx);if(!actor)return json({error:'No autoritzat'},401);
    const url=new URL(request.url),path=url.pathname;
+   if(request.method==='GET'&&path==='/api/scheduler/preview'){
+    const date=url.searchParams.get('date'),time=url.searchParams.get('time');
+    if(!date||!dateOK(date)||!time||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))return json({error:'Data o hora incorrecta'},400);
+    return json(await inspectTick(env,{date,time},{simulateScheduled:url.searchParams.get('assume_scheduled')==='1'}));
+   }
    const igMatch=path.match(/^\/api\/instagram\/editions\/(\d{4}-\d{2}-\d{2})$/);
    if(igMatch&&dateOK(igMatch[1])&&request.method==='GET')return json(await getInstagramDecision(env.DB,igMatch[1]));
    if(igMatch&&dateOK(igMatch[1])&&request.method==='PUT'){
@@ -139,5 +145,8 @@ export default {
    }
    return json({error:'Ruta no disponible'},404);
   }catch{return json({error:'Error intern o configuració incompleta'},500);}
+ },
+ async scheduled(controller,env,ctx){
+  ctx.waitUntil(scheduledTick(env,Date.now()).then(r=>console.log('Eix59 cron',JSON.stringify({outcome:r.outcome||r.publication?.outcome,date:r.date,time:r.time,simulated:r.simulated}))).catch(()=>console.error('Eix59 cron error')));
  }
 };
