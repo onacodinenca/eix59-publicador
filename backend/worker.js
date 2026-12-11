@@ -1,3 +1,4 @@
+import { getInstagramDecision, saveInstagramDecision } from './instagram-editions.js';
 import { instagramHTML, instagramJS } from './instagram-portal.js';
 import { publicIdentifier } from './editor-identifier.js';
 import { beginLink, finishLink } from './telegram-link.js';
@@ -25,6 +26,14 @@ export default {
   try {
    const actor=await identity(ctx);if(!actor)return json({error:'No autoritzat'},401);
    const url=new URL(request.url),path=url.pathname;
+   const igMatch=path.match(/^\/api\/instagram\/editions\/(\d{4}-\d{2}-\d{2})$/);
+   if(igMatch&&dateOK(igMatch[1])&&request.method==='GET')return json(await getInstagramDecision(env.DB,igMatch[1]));
+   if(igMatch&&dateOK(igMatch[1])&&request.method==='PUT'){
+    if(request.headers.get('X-Eix59-Editor')!=='1'||['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site'))||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Petició no permesa'},403);
+    const raw=await request.text();if(raw.length>1024)return json({error:'Massa dades'},413);
+    let b;try{b=JSON.parse(raw)}catch{return json({error:'JSON incorrecte'},400)}
+    const result=await saveInstagramDecision(env.DB,igMatch[1],b,actor);return json(result,result.status||200);
+   }
    if(request.method==='GET'&&path==='/instagram'){
     return new Response(instagramHTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
    }
