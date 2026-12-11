@@ -1,3 +1,4 @@
+import { portalHTML, editorJS, threadJS } from './editor-portal.js';
 import { checkX } from './x-oauth.js';
 // Cloudflare Access authenticates the direct Worker invocation.
 // Fail closed: never trust a caller-provided identity header.
@@ -15,6 +16,12 @@ export default {
   try {
    const actor=await identity(ctx);if(!actor)return json({error:'No autoritzat'},401);
    const url=new URL(request.url),path=url.pathname;
+   if(request.method==='GET'&&(path==='/'||path==='/portal')){
+    return new Response(portalHTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
+   }
+   if(request.method==='GET'&&(path==='/portal/editor.js'||path==='/portal/thread.js')){
+    return new Response(path.endsWith('/editor.js')?editorJS:threadJS,{headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+   }
    if((path==='/x-check'||path==='/x-connect')&&request.method==='GET'){
     const nonce=crypto.randomUUID().replaceAll('-','');
     return new Response(`<!doctype html><html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eix59 · Connexió X</title><style>body{font:18px system-ui;max-width:38rem;margin:10vh auto;padding:24px}button{font:inherit;padding:12px 20px;cursor:pointer}p{line-height:1.5}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>Connexió amb X</h1><p>Comprova si el compte autoritzat és @Eix59. Pot renovar el token i consultar X. No publica cap tuit.</p><button id="check" type="button">Comprovar connexió</button><pre id="result" aria-live="polite"></pre><script nonce="${nonce}">const b=document.getElementById('check'),out=document.getElementById('result');b.onclick=async()=>{b.disabled=true;out.textContent='Comprovant...';try{const r=await fetch('/api/x/check',{method:'POST',credentials:'same-origin',headers:{'X-Eix59-Check':'1'},redirect:'error'});out.textContent=JSON.stringify(await r.json(),null,2)}catch{out.textContent='Error de connexió. Torna a obrir la pàgina i comprova la sessió.'}finally{b.disabled=false}};</script></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
@@ -39,7 +46,7 @@ export default {
    }
    if(match&&dateOK(match[1])&&request.method==='PUT'){
     // Same-origin only; deploy UI and API on the same Access-protected origin.
-    if(request.headers.get('Origin')!==url.origin||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Origen no permès'},403);
+    if(request.headers.get('X-Eix59-Editor')!=='1'||['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site'))||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Origen no permès'},403);
     const raw=await request.text();if(raw.length>16000)return json({error:'Massa dades'},413);
     let b;try{b=JSON.parse(raw)}catch{return json({error:'JSON incorrecte'},400)}
     if(!b||!Array.isArray(b.heads)||b.heads.length<1||b.heads.length>5||!b.heads.every(x=>typeof x==='string'&&x.trim().length>0&&x.length<=1000)||typeof b.editor!=='string'||!b.editor.trim()||b.editor.length>100||!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)||!['draft','scheduled'].includes(b.status)||!Number.isInteger(b.revision)||b.revision<0)return json({error:'Dades incorrectes'},400);
