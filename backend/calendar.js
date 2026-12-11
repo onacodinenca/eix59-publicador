@@ -1,3 +1,4 @@
+import {parseIdentifier,publicIdentifier} from './editor-identifier.js';
 // Calendar imports and reminder planning. No Telegram sends or cron.
 const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 export function parseCalendar(csv){
@@ -9,11 +10,11 @@ export function parseCalendar(csv){
  const dates=new Set(),people=new Map(),rows=[];
  for(let i=1;i<lines.length;i++){
   const c=cols(lines[i]),[date,name,handle]=c;
-  if(c.length!==3||!validDate(date)||!name||name.length>100||/["\x00-\x1f\x7f]/.test(name)||!/^@?[a-zA-Z0-9_]{5,32}$/.test(handle))throw Error('Fila '+(i+1)+' incorrecta');
+  if(c.length!==3||!validDate(date)||!name||name.length>100||/["\x00-\x1f\x7f]/.test(name)||!parseIdentifier(handle))throw Error('Fila '+(i+1)+' incorrecta');
   if(dates.has(date))throw Error('Data duplicada: '+date);
-  const username=handle.replace(/^@/,'').toLowerCase(),id='tg:'+username;
-  if(people.has(id)&&people.get(id)!==name)throw Error('Noms diferents per a @'+username);
-  dates.add(date);people.set(id,name);rows.push({date,name,username,id});
+  const identity=parseIdentifier(handle),{id,username}=identity;
+  if(people.has(id)&&people.get(id)!==name)throw Error('Noms diferents per al mateix identificador');
+  dates.add(date);people.set(id,name);rows.push({date,name,username:username??null,id});
  }
  return rows.sort((a,b)=>a.date.localeCompare(b.date));
 }
@@ -46,7 +47,7 @@ export function reminderPlan({date,time,shift,draftStatus,published,delivered=[]
 }
 export async function calendarList(db){
  const r=await db.prepare("SELECT s.edition_date AS date,e.name,e.id,CASE WHEN e.telegram_chat_id IS NOT NULL AND e.telegram_chat_id<>'' THEN 1 ELSE 0 END AS linked FROM shifts s JOIN editors e ON e.id=s.editor_id WHERE e.active=1 ORDER BY s.edition_date DESC LIMIT 366").all();
- return r.results.map(({id,...x})=>({...x,username:id.startsWith('tg:')?id.slice(3):null}));
+ return r.results.map(({id,...x})=>({...x,...publicIdentifier(id)}));
 }
 export async function previewReminders(db,date,time){
  if(!validDate(date)||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('Data o hora incorrecta');
