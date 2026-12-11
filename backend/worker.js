@@ -1,3 +1,4 @@
+import { mediaRequest } from './instagram-media.js';
 import { inspectTick, scheduledTick } from './scheduler.js';
 import { getInstagramDecision, saveInstagramDecision } from './instagram-editions.js';
 import { instagramHTML, instagramJS } from './instagram-portal.js';
@@ -32,6 +33,8 @@ export default {
     if(!date||!dateOK(date)||!time||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))return json({error:'Data o hora incorrecta'},400);
     return json(await inspectTick(env,{date,time},{simulateScheduled:url.searchParams.get('assume_scheduled')==='1'}));
    }
+   const mediaMatch=path.match(/^\/api\/instagram\/media\/(\d{4}-\d{2}-\d{2})\/(status|download|upload)$/);
+   if(mediaMatch&&dateOK(mediaMatch[1]))return mediaRequest(env,request,mediaMatch[1],mediaMatch[2]);
    const igMatch=path.match(/^\/api\/instagram\/editions\/(\d{4}-\d{2}-\d{2})$/);
    if(igMatch&&dateOK(igMatch[1])&&request.method==='GET')return json(await getInstagramDecision(env.DB,igMatch[1]));
    if(igMatch&&dateOK(igMatch[1])&&request.method==='PUT'){
