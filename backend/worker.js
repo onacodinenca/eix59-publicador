@@ -1,3 +1,5 @@
+import { parseCalendar, importCalendar, calendarList, previewReminders } from './calendar.js';
+import { calendarHTML, calendarJS } from './calendar-portal.js';
 import { EnaCastError } from './enacast.js';
 import { detectRSS } from './enacast-rss.js';
 import { telegramTest } from './telegram.js';
@@ -20,6 +22,24 @@ export default {
   try {
    const actor=await identity(ctx);if(!actor)return json({error:'No autoritzat'},401);
    const url=new URL(request.url),path=url.pathname;
+   if(request.method==='GET'&&path==='/calendar'){
+    return new Response(calendarHTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
+   }
+   if(request.method==='GET'&&path==='/portal/calendar.js')return new Response(calendarJS,{headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+   if(request.method==='GET'&&path==='/api/calendar')return json({rows:await calendarList(env.DB)});
+   if(request.method==='GET'&&path==='/api/calendar/reminders'){
+    const date=url.searchParams.get('date'),time=url.searchParams.get('time');
+    if(!date||!dateOK(date)||!time||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))return json({error:'Data o hora incorrecta'},400);
+    return json(await previewReminders(env.DB,date,time));
+   }
+   if(request.method==='POST'&&(path==='/api/calendar/preview'||path==='/api/calendar/import')){
+    if(request.headers.get('X-Eix59-Editor')!=='1'||['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site'))||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Petició no permesa'},403);
+    const raw=await request.text();if(raw.length>130000)return json({error:'Massa dades'},413);
+    let b,rows;try{b=JSON.parse(raw);rows=parseCalendar(b?.csv)}catch(e){return json({error:e.message},400)}
+    if(path.endsWith('/preview'))return json({rows});
+    if(new Set(rows.map(r=>r.id)).size+rows.length+1>100)return json({error:'Divideix el CSV en blocs de fins a 45 dies'},400);
+    return json(await importCalendar(env.DB,rows,actor));
+   }
    if(request.method==='GET'&&path==='/telegram-check'){
     const nonce=crypto.randomUUID().replaceAll('-','');
     return new Response(`<!doctype html><html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eix59 · Telegram</title><style>body{font:18px/1.5 system-ui;max-width:38rem;margin:10vh auto;padding:24px}button{font:inherit;padding:12px 20px;cursor:pointer}pre{white-space:pre-wrap}</style><a href="/">← Redacció</a><h1>Prova de Telegram</h1><p>Envia un únic missatge de prova al grup configurat. No activa recordatoris.</p><button id="send">Envia missatge de prova</button><pre id="result" aria-live="polite"></pre><script nonce="${nonce}">const b=document.getElementById('send'),o=document.getElementById('result');b.onclick=async()=>{b.disabled=true;o.textContent='Enviant…';try{const r=await fetch('/api/telegram/test',{method:'POST',credentials:'same-origin',headers:{'X-Eix59-Telegram':'1'},redirect:'error'});o.textContent=JSON.stringify(await r.json(),null,2)}catch{o.textContent='Resultat desconegut. Comprova Telegram abans de repetir.'}};</script></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'}});
