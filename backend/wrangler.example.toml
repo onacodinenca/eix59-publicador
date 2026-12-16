@@ -11,8 +11,17 @@ database_id = "REPLACE_WITH_D1_DATABASE_ID"
 [vars]
 ACCESS_ISSUER = "https://REPLACE.cloudflareaccess.com"
 ACCESS_AUD = "REPLACE_WITH_ACCESS_APPLICATION_AUD"
+EIX59_CRON_ENABLED = "false"
+EIX59_LIVE_ENABLED = "false"
+X_SEND_ENABLED = "false"
+EIX59_SCHEDULING_ENABLED = "false"
+TELEGRAM_REMINDERS_ENABLED = "false"
 
 # Optional private media storage. Create the bucket before enabling this binding.
 # [[r2_buckets]]
 # binding = "MEDIA"
 # bucket_name = "eix59-media"
+
+# Optional trigger: enable only for the rehearsal after deploying and checking the calendar.
+# [triggers]
+# crons = ["* * * * *"]
