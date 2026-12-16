@@ -1,3 +1,4 @@
+import {changeSchedule,schedulingEnabled} from './draft-scheduling.js';
 import { mediaRequest } from './instagram-media.js';
 import { inspectTick, scheduledTick } from './scheduler.js';
 import { getInstagramDecision, saveInstagramDecision } from './instagram-editions.js';
@@ -123,6 +124,14 @@ export default {
     const [drafts,publications,events]=await env.DB.batch([query('drafts','edition_date',500),query('publications','attempted_at',500),query('event_log','created_at',2000)]);
     const postsStmt=env.DB.prepare('SELECT pp.* FROM publication_posts pp JOIN (SELECT id FROM publications'+where+' ORDER BY attempted_at DESC LIMIT 500) p ON pp.publication_id=p.id ORDER BY pp.publication_id,pp.position');const posts=await (date?postsStmt.bind(date):postsStmt).all();return json({drafts:drafts.results,publications:publications.results.map(p=>({...p,posts:posts.results.filter(x=>x.publication_id===p.id)})),events:events.results,limits:{drafts:500,publications:500,events:2000}});
    }
+   if(request.method==='GET'&&path==='/api/scheduling/status')return json({enabled:schedulingEnabled(env)});
+   const scheduleMatch=path.match(/^\/api\/drafts\/(\d{4}-\d{2}-\d{2})\/schedule$/);
+   if(scheduleMatch&&dateOK(scheduleMatch[1])&&request.method==='POST'){
+    if(request.headers.get('X-Eix59-Editor')!=='1'||['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site'))||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Petició no permesa'},403);
+    const raw=await request.text();if(raw.length>1024)return json({error:'Massa dades'},413);
+    let b;try{b=JSON.parse(raw)}catch{return json({error:'JSON incorrecte'},400)}
+    const result=await changeSchedule(env,scheduleMatch[1],b,actor);return json(result,result.status||200);
+   }
    const match=path.match(/^\/api\/drafts\/(\d{4}-\d{2}-\d{2})$/);
    if(match&&dateOK(match[1])&&request.method==='GET'){
     const row=await env.DB.prepare('SELECT * FROM drafts WHERE edition_date=?').bind(match[1]).first();return json({draft:row});
@@ -140,7 +149,7 @@ export default {
     const update=env.DB.prepare(`INSERT INTO drafts(edition_date,editor_name,scheduled_time,headlines_json,publication_format,thread_breaks_json,status,revision,updated_at,updated_by)
       SELECT ?,?,?,?,?,?,'draft',1,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM drafts WHERE edition_date=?)
       ON CONFLICT(edition_date) DO UPDATE SET editor_name=excluded.editor_name,scheduled_time=excluded.scheduled_time,headlines_json=excluded.headlines_json,publication_format=excluded.publication_format,thread_breaks_json=excluded.thread_breaks_json,status='draft',revision=drafts.revision+1,updated_at=excluded.updated_at,updated_by=excluded.updated_by
-      WHERE drafts.revision=? AND drafts.status IN ('draft','scheduled','failed')`).bind(date,b.editor,b.time,JSON.stringify(b.heads),format,JSON.stringify(breaks),at,actor,b.revision,date,b.revision);
+      WHERE drafts.revision=? AND drafts.status IN ('draft','failed')`).bind(date,b.editor,b.time,JSON.stringify(b.heads),format,JSON.stringify(breaks),at,actor,b.revision,date,b.revision);
     const log=env.DB.prepare(`INSERT INTO event_log(id,edition_date,actor,source,level,action,message,created_at)
       SELECT ?,?,?,'Portal','info','saved','Esborrany desat',? WHERE changes()=1`).bind(eventId,date,actor,at);
     const result=await env.DB.batch([update,log]);if(result[0].meta.changes!==1)return json({error:'Conflicte de revisió o edició bloquejada. Torna a carregar.'},409);
