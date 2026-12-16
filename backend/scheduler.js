@@ -1,3 +1,4 @@
+import {deliverReminders} from './reminder-engine.js';
 // Cron coordinator. Read-only simulation is the default; no real delivery without explicit flags.
 import {reminderPlan} from './calendar.js';
 import {detectRSS} from './enacast-rss.js';
@@ -35,14 +36,22 @@ export async function inspectTick(env,{date,time},{detect=detectRSS,plan=publica
  return {date,time,shift,draft_status:stored?.status||null,assumed_scheduled:!!(simulateScheduled&&stored?.status==='draft'),publication,reminders,instagram:{mode:ig?.mode||'pending',delivery:'not_implemented'},simulated:true};
 }
 // Called by cron only. Re-evaluate the exact revision/time inside the publication engine before claiming.
-export async function scheduledTick(env,instant,{inspect=inspectTick,publish=publishEdition}={}){
+export async function scheduledTick(env,instant,{inspect=inspectTick,publish=publishEdition,deliver=deliverReminders}={}){
  if(env.EIX59_CRON_ENABLED!=='true')return {outcome:'cron_disabled'};
  const now=madridClock(instant);
  if(now.time<'18:30'||now.time>='20:00')return {outcome:'outside_window',...now};
  const preview=await inspect(env,now);
- // No reminder sends here until the independent delivery engine is validated.
- if(env.EIX59_LIVE_ENABLED!=='true'||env.X_SEND_ENABLED!=='true')return preview;
- if(preview.publication.outcome!=='ready')return preview;
- const result=await publish(env,now.date,{dueTime:now.time,requireShift:true});
- return {...preview,simulated:false,publication:result};
+ if(env.EIX59_LIVE_ENABLED!=='true')return preview;
+ let publication=preview.publication,reminderResults=[],attempted=false;
+ // Publish first, so a successful X post suppresses the 19:35 group alert.
+ if(env.X_SEND_ENABLED==='true'&&publication.outcome==='ready'){
+  attempted=true;
+  try{publication=await publish(env,now.date,{dueTime:now.time,requireShift:true})}
+  catch{publication={outcome:'publication_error_review_required'}}
+ }
+ if(env.TELEGRAM_REMINDERS_ENABLED==='true'){
+  attempted=true;
+  try{reminderResults=await deliver(env,now)}catch{reminderResults=[{outcome:'reminder_error_review_required'}]}
+ }
+ return attempted?{...preview,simulated:false,publication,reminder_results:reminderResults}:preview;
 }
