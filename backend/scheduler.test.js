@@ -33,3 +33,14 @@ test('fully enabled coordinator delegates only ready publication with time and s
  assert.equal((await scheduledTick(env,Date.parse('2026-12-14T19:00:00Z'),deps)).outcome,'outside_window');
  assert.equal(calls,1);
 });
+
+test('reminders can be enabled separately and follow publication attempt',async()=>{
+ const order=[];
+ const env={EIX59_CRON_ENABLED:'true',EIX59_LIVE_ENABLED:'true',X_SEND_ENABLED:'true',TELEGRAM_REMINDERS_ENABLED:'true'};
+ const deps={inspect:async()=>({simulated:true,publication:{outcome:'ready'}}),publish:async()=>{order.push('X');return {outcome:'published'}},deliver:async()=>{order.push('Telegram');return []}};
+ await scheduledTick(env,Date.parse('2026-12-16T18:35:00Z'),deps);
+ assert.deepEqual(order,['X','Telegram']);
+ order.length=0;
+ await scheduledTick({...env,X_SEND_ENABLED:'false'},Date.parse('2026-12-16T17:30:00Z'),deps);
+ assert.deepEqual(order,['Telegram']);
+});
